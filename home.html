@@ -645,6 +645,110 @@ h1 {
             encodeURIComponent(files[0]);
     }
 
+    function convertPreviewURL(value) {
+        return String(value || "").trim().replace(
+            /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/i,
+            "https://raw.githubusercontent.com/$1/$2/$3/$4"
+        );
+    }
+
+    function previewFolderAPI(folderURL) {
+        try {
+            const url = new URL(String(folderURL || "").trim());
+            let owner, repo, branch, path;
+
+            if (url.hostname === "lovelightlinks.github.io") {
+                owner = "LoveLightLinks";
+                repo = "LoveLightLinks.github.io";
+                branch = "main";
+                path = url.pathname.replace(/^\/+|\/+$/g, "");
+            } else if (url.hostname === "github.com") {
+                const parts = url.pathname.split("/").filter(Boolean);
+                if (parts.length < 5 || parts[2] !== "tree") return null;
+                owner = parts[0];
+                repo = parts[1];
+                branch = parts[3];
+                path = parts.slice(4).join("/");
+            } else {
+                return null;
+            }
+
+            if (!path) return null;
+            const encoded = path.split("/")
+                .map(part => encodeURIComponent(part)).join("/");
+            return `https://api.github.com/repos/${owner}/${repo}/contents/${encoded}?ref=${encodeURIComponent(branch)}`;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    const previewImageCache = new Map();
+
+    function previewImageLoads(url) {
+        return new Promise(resolve => {
+            const img = new Image();
+            let finished = false;
+            const done = value => {
+                if (finished) return;
+                finished = true;
+                clearTimeout(timer);
+                resolve(value);
+            };
+            const timer = setTimeout(() => done(false), 8000);
+            img.onload = () => done(true);
+            img.onerror = () => done(false);
+            img.src = url;
+        });
+    }
+
+    async function getPreviewImage(media, media2 = "") {
+        const values = [media, media2]
+            .flatMap(value => String(value || "").split(String.fromCharCode(10)))
+            .map(value => value.trim())
+            .filter(Boolean);
+
+        const candidates = [];
+
+        for (const value of values) {
+            const direct = convertPreviewURL(value);
+
+            if (/\.(jpg|jpeg|png|webp|gif)(?:$|[?#])/i.test(direct)) {
+                try {
+                    const parsed = new URL(direct);
+                    if (["https:", "http:"].includes(parsed.protocol)) {
+                        candidates.push(parsed.href);
+                    }
+                } catch (_) {}
+                continue;
+            }
+
+            const apiURL = previewFolderAPI(value);
+            if (!apiURL) continue;
+
+            try {
+                let task = previewImageCache.get(apiURL);
+                if (!task) {
+                    task = fetch(apiURL).then(async response => {
+                        if (!response.ok) return [];
+                        const files = await response.json();
+                        if (!Array.isArray(files)) return [];
+                        return files
+                            .filter(file => file.type === "file" &&
+                                /\.(jpg|jpeg|png|webp|gif)$/i.test(file.name) &&
+                                file.download_url)
+                            .map(file => file.download_url);
+                    }).catch(() => []);
+                    previewImageCache.set(apiURL, task);
+                }
+                candidates.push(...await task);
+            } catch (_) {}
+        }
+
+        for (const url of [...new Set(candidates)]) {
+            if (await previewImageLoads(url)) return url;
+        }
+        return "";
+    }
 
     let searchModelsLoaded = false;
     let searchBuzzLoaded = false;
@@ -772,8 +876,9 @@ h1 {
         const manifest = await getManifest();
         searchManifest = manifest;
 
-        getSheet("Models", "Models").then(data => {
+        getSheet("Models", "Models").then(async data => {
             if (!data || data.status !== "ok") throw Error();
+
             const rows = data.table.rows.slice(1);
             searchModels = rows.map(row => {
                 const c = row.c || [];
@@ -784,24 +889,38 @@ h1 {
                     ID: String(c[3]?.v || "")
                 };
             }).filter(model => model.ID);
+
             searchModelsLoaded = true;
             renderUniversalSearch();
+
             const list = rows.map(row => {
                 const c = row.c || [];
-                return {name:c[0]?.v || c[3]?.v || "Model", id:String(c[3]?.v || "")};
-            }).filter(m => m.id && manifest[m.id]?.length);
+                return {
+                    name: c[0]?.v || c[3]?.v || "Model",
+                    id: String(c[3]?.v || ""),
+                    media: String(c[9]?.v || ""),
+                    media2: String(c[10]?.v || "")
+                };
+            }).filter(model => model.id);
 
             list.sort(() => Math.random() - 0.5);
-            const chosen = list.slice(0, 6);
+            const chosen = [];
+
+            for (const model of list) {
+                const image = await getPreviewImage(model.media, model.media2);
+                if (!image) continue;
+                chosen.push({...model, image});
+                if (chosen.length === 6) break;
+            }
+
             if (!chosen.length) throw Error();
 
-            modelsBox.innerHTML = chosen.map(m => `
-                <a href="model-hub.html#model-${encodeURIComponent(m.id)}"
+            modelsBox.innerHTML = chosen.map(model => `
+                <a href="model-hub.html#model-${encodeURIComponent(model.id)}"
                    style="min-width:0;color:white;text-decoration:none;">
-                    <img src="${esc(modelImage(m.id,manifest[m.id]))}"
-                         alt="${esc(m.name)}" loading="lazy"
+                    <img src="${esc(model.image)}" alt="${esc(model.name)}" loading="lazy"
                          style="width:100%;height:160px;object-fit:cover;border-radius:10px;background:#111;">
-                    <div style="font-size:12px;margin-top:5px;overflow-wrap:anywhere;">${esc(m.name)}</div>
+                    <div style="font-size:12px;margin-top:5px;overflow-wrap:anywhere;">${esc(model.name)}</div>
                 </a>`).join("");
         }).catch(() => {
             searchModelsLoaded = true;
@@ -809,7 +928,7 @@ h1 {
             modelsBox.innerHTML = '<p style="grid-column:1/-1;font-size:13px;">Model previews are temporarily unavailable.</p>';
         });
 
-        getSheet("Buzz", "Buzz").then(data => {
+        getSheet("Buzz", "Buzz").then(async data => {
             if (!data || !data.table || !data.table.rows) throw Error();
 
             searchBuzz = data.table.rows.slice(1).map(row => {
@@ -823,26 +942,26 @@ h1 {
                     ID: String(c[6]?.v || "")
                 };
             }).filter(post => post.Title && post.ID);
+
             searchBuzzLoaded = true;
             renderUniversalSearch();
 
             const posts = data.table.rows.slice(1).map(row => {
                 const c = row.c || [];
                 return {
-                    title:c[0]?.v || "",
-                    media:String(c[4]?.v || ""),
-                    id:c[6]?.v || ""
+                    title: c[0]?.v || "",
+                    media: String(c[4]?.v || "")
                 };
-            }).filter(p => p.title.trim()).reverse();
+            }).filter(post => post.title.trim()).reverse();
 
-            const chosen = posts.map(p => {
-                const match = p.media.match(/\/images\/models\/([^/]+)\/?$/);
-                if (!match) return null;
-                let id = match[1];
-                try { id = decodeURIComponent(id); } catch (_) {}
-                if (!manifest[id]?.length) return null;
-                return {...p, image:modelImage(id,manifest[id])};
-            }).filter(Boolean).slice(0, 6);
+            const chosen = [];
+
+            for (const post of posts) {
+                const image = await getPreviewImage(post.media);
+                if (!image) continue;
+                chosen.push({...post, image});
+                if (chosen.length === 6) break;
+            }
 
             if (!chosen.length) {
                 buzzBox.textContent = "New trending content is coming soon.";
@@ -855,11 +974,11 @@ h1 {
             buzzBox.style.padding = "8px";
             buzzBox.style.alignItems = "start";
 
-            buzzBox.innerHTML = chosen.map(p => `
+            buzzBox.innerHTML = chosen.map(post => `
                 <a href="viral-hub.html" style="min-width:0;color:white;text-decoration:none;">
-                    <img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy"
+                    <img src="${esc(post.image)}" alt="${esc(post.title)}" loading="lazy"
                          style="width:100%;height:145px;object-fit:cover;border-radius:9px;background:#111;">
-                    <div style="font-size:12px;text-align:left;margin-top:5px;overflow-wrap:anywhere;">${esc(p.title)}</div>
+                    <div style="font-size:12px;text-align:left;margin-top:5px;overflow-wrap:anywhere;">${esc(post.title)}</div>
                 </a>`).join("");
         }).catch(() => {
             searchBuzzLoaded = true;
