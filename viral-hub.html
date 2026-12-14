@@ -252,6 +252,25 @@ body {
     background:#ff00cc;
 }
 
+.buzz-tags {
+    display:flex;
+    flex-wrap:wrap;
+    gap:5px;
+    margin:8px 0;
+}
+
+.post-link {
+    margin:8px 0;
+    font-size:14px;
+    line-height:1.6;
+    overflow-wrap:anywhere;
+}
+
+.post-link a {
+    color:#ff66df;
+    text-decoration:underline;
+}
+
 .post-category {
     display:inline-block;
     margin-bottom:10px;
@@ -264,7 +283,7 @@ body {
 }
 
 .post-view h2 {
-    margin:5px 0 18px;
+    margin:5px 0 8px;
     font-size:25px;
     line-height:1.3;
 }
@@ -273,7 +292,8 @@ body {
     color:rgba(255,255,255,0.82);
     font-size:16px;
     line-height:1.7;
-    white-space:pre-wrap;
+    white-space:pre-line;
+    margin:0;
     overflow-wrap:anywhere;
 }
 
@@ -578,6 +598,19 @@ function renderMedia(mediaValue, className, firstOnly = false) {
     return html;
 }
 
+function renderCategoryTags(category) {
+    const tags = String(category || "")
+        .split(",")
+        .map(tag => tag.trim())
+        .filter(Boolean);
+
+    return tags.length
+        ? `<div class="buzz-tags">${tags.map(tag =>
+            `<span class="buzz-category">${escapeHTML(tag)}</span>`
+          ).join("")}</div>`
+        : "";
+}
+
 function renderBoard() {
     const board = document.getElementById("buzzBoard");
     const pagination = document.getElementById("pagination");
@@ -611,13 +644,7 @@ function renderBoard() {
             >
                 ${renderMedia(post.Media, "buzz-media", true)}
 
-                ${
-                    post.Category
-                    ? '<span class="buzz-category">' +
-                      escapeHTML(post.Category) +
-                      '</span>'
-                    : ''
-                }
+                ${renderCategoryTags(post.Category)}
 
                 <h3>${escapeHTML(post.Title)}</h3>
 
@@ -703,45 +730,35 @@ function findPostById(id) {
 function openPost(index, updateHistory = true) {
     const post = buzzPosts[index];
 
-    if (!post) {
-        return;
-    }
+    if (!post) return;
 
     const postView = document.getElementById("postView");
 
     let html = `
+        ${renderMedia(post.Media, "post-media")}
         <h2>${escapeHTML(post.Title)}</h2>
 
-        ${renderMedia(post.Media, "post-media")}
-
-        <div class="post-content">
-            ${escapeHTML(post.FullContent || post.ShortDescription)}
-        </div>
-
-        <div class="post-actions">
-            <button class="post-action-button" onclick="closePost()">
-                Trending
-            </button>
+        <div class="post-content">${escapeHTML(post.FullContent || post.ShortDescription).trim()}</div>
     `;
 
     if (post.OriginalLink) {
         html += `
-            <a
-                class="post-action-button"
-                href="${escapeHTML(post.OriginalLink)}"
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                Open Link
-            </a>
+            <div class="post-link">
+                <span>Go to link: </span>
+                <a href="${escapeHTML(post.OriginalLink)}"
+                   target="_blank" rel="noopener noreferrer">${escapeHTML(post.OriginalLink)}</a>
+            </div>
         `;
     }
 
+    html += renderCategoryTags(post.Category);
+
     html += `
-            <button
-                class="post-action-button"
-                onclick="sharePost()"
-            >
+        <div class="post-actions">
+            <button class="post-action-button" onclick="closePost()">
+                Trending
+            </button>
+            <button class="post-action-button" onclick="sharePost()">
                 Share
             </button>
         </div>
