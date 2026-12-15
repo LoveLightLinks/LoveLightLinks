@@ -445,6 +445,8 @@ footer a {
         Hot topics, viral content, interesting stories and moments creating attention.
     </p>
 
+    <section id="postView" class="post-view"></section>
+
     <div id="buzzBoard" class="buzz-board">
         <div class="message">Loading Trending Buzz...</div>
     </div>
@@ -452,7 +454,7 @@ footer a {
     <div id="pagination" class="pagination"></div>
 </section>
 
-<section id="postView" class="post-view"></section>
+
 
 <div style="text-align:center;margin:30px 0 10px;">
     <a href="home.html" class="home-button">&lt;&lt;&lt; Home &gt;&gt;&gt;</a>
@@ -756,7 +758,7 @@ function openPost(index, updateHistory = true) {
     html += `
         <div class="post-actions">
             <button class="post-action-button" onclick="closePost()">
-                Trending
+                Go Back
             </button>
             <button class="post-action-button" onclick="sharePost()">
                 Share
@@ -800,7 +802,6 @@ function openPost(index, updateHistory = true) {
     }
 
     postView.innerHTML = html;
-    document.getElementById("boardView").style.display = "none";
     postView.style.display = "block";
 
     if (updateHistory) {
@@ -840,7 +841,6 @@ function closePost() {
     }
 
     document.getElementById("postView").style.display = "none";
-    document.getElementById("boardView").style.display = "block";
 
     window.scrollTo({
         top:0,
@@ -853,7 +853,6 @@ window.addEventListener("popstate", function() {
         openPostFromHash();
     } else {
         document.getElementById("postView").style.display = "none";
-        document.getElementById("boardView").style.display = "block";
 
         window.scrollTo({
             top:0,
